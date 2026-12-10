@@ -366,8 +366,11 @@ function tick(now){
 
 wrap.style.background = `rgb(${CFG.lift.map(v => Math.round(v * 255)).join(',')})`;
 const im = new Image();
-im.onload = () => { buildRoom(im); resize(); reduceMotion ? frame(0) : requestAnimationFrame(tick); };
+let readyResolve;
+im.onload = () => { buildRoom(im); resize(); readyResolve && readyResolve(); if (!window.__ALBUMBG_CAPTURE) reduceMotion ? frame(0) : requestAnimationFrame(tick); };
 im.src = CFG.image;
 
-window.AlbumBG = { frame, config: CFG, timeline: TL };
+// render(t, ambient, velocity): draw one exact moment (used for video capture)
+const render = (t, a = t, v = 0) => { amb = a; vel = v; frame(t); };
+window.AlbumBG = { frame, render, config: CFG, timeline: TL, ready: new Promise(r => { readyResolve = r; }) };
 })();
