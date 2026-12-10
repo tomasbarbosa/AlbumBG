@@ -94,6 +94,9 @@ in vec2 uv; out vec4 o;
 uniform sampler2D scene, atlas;
 uniform vec2 grid; uniform float nG, lod, t, aspect, yaw, pitch, roll, os;
 uniform vec3 lift, tint, hi; uniform float gain, gamma;
+// mouse trail: recent cursor points (xy in uv, z = strength 0–1), radius in cells
+const int NT = 40;
+uniform vec3 trail[NT]; uniform float trailR;
 const float F = 1.6;   // focal length (≈ 64° vertical fov)
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 vec2 look(vec2 s){                       // screen uv → scene uv through the rotated camera
@@ -107,8 +110,28 @@ vec2 look(vec2 s){                       // screen uv → scene uv through the r
   return vec2(q.x/aspect, q.y) / os * .5 + .5;
 }
 void main(){
-  vec2 cell = floor(uv*grid);
-  vec2 f = fract(uv*grid);
+  // characters are pushed away from the cursor's path, leaving an empty trail.
+  // Distance to each segment of the path (not just its points) keeps it continuous.
+  vec2 gp = uv*grid, dir = vec2(0.); float best = 0., hole = 0.;
+  float R2 = trailR*trailR;
+  for (int i = 0; i < NT; i++) {
+    vec3 a = trail[i]; if (a.z <= 0.) continue;
+    vec3 b = (i + 1 < NT && trail[i+1].z > 0.) ? trail[i+1] : a;
+    vec2 A = a.xy*grid, ab = b.xy*grid - A;
+    float L2 = dot(ab, ab);
+    if (L2 > R2*64.) { ab = vec2(0.); L2 = 0.; }           // jump between strokes: no bridge
+    float h = L2 > 0. ? clamp(dot(gp - A, ab) / L2, 0., 1.) : 0.;
+    vec2 d = gp - (A + ab*h); float r2 = dot(d,d);
+    if (r2 > R2*9.) continue;
+    float s = mix(a.z, b.z, h);
+    float w = exp(-r2/R2) * s;
+    if (w > best) { best = w; dir = d / (sqrt(r2) + .6); }
+    hole = max(hole, exp(-r2/(R2*.35)) * s);
+  }
+  vec2 disp = dir * best;
+  gp -= disp * trailR * .75;
+  vec2 cell = floor(gp);
+  vec2 f = fract(gp);
   vec3 c = textureLod(scene, clamp(look((cell+.5)/grid), 0., 1.), lod).rgb;
   c = pow(c, vec3(gamma));
   float L = dot(c, vec3(.299,.587,.114));
@@ -118,7 +141,8 @@ void main(){
   vec3 col = c * gain + tint;
   col = mix(col, hi, smoothstep(.5,.95,L)*.45);
   float dot_ = smoothstep(.18,.0,length(f-.5)) * .35;
-  vec3 res = lift + c*.22 + col*m + c*dot_;
+  float keep = 1. - smoothstep(.3, .8, hole);
+  vec3 res = lift + (c*.22 + col*m + c*dot_) * keep;
   vec2 q = uv-.5; res *= 1. - dot(q,q)*.6;
   o = vec4(res, 1.);
 }`;
@@ -141,7 +165,7 @@ function tex(unit, mip){
 }
 const sceneTex = tex(0, true);
 tex(1, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
-const U = {}; for (const n of ['scene','atlas','grid','nG','lod','t','aspect','yaw','pitch','roll','os','lift','tint','hi','gain','gamma']) U[n] = gl.getUniformLocation(prog, n);
+const U = {}; for (const n of ['scene','atlas','grid','nG','lod','t','aspect','yaw','pitch','roll','os','lift','tint','hi','gain','gamma','trail','trailR']) U[n] = gl.getUniformLocation(prog, n);
 gl.uniform1i(U.scene, 0); gl.uniform1i(U.atlas, 1);
 gl.uniform1f(U.nG, CFG.ramp.length); gl.uniform1f(U.lod, Math.log2(SS)); gl.uniform1f(U.os, OS);
 gl.uniform3fv(U.lift, CFG.lift); gl.uniform3fv(U.tint, CFG.tint); gl.uniform3fv(U.hi, CFG.hi); gl.uniform1f(U.gain, CFG.gain); gl.uniform1f(U.gamma, CFG.gamma);
@@ -208,6 +232,34 @@ function sway(t){
 }
 
 // ---------------------------------------------------------------- scene
+// ---------------------------------------------------------------- mouse trail
+const NT = 40, TRAIL_LIFE = 1.4;                       // points kept, seconds until a point fades
+const trailPts = [];                                   // {x, y (uv), t}
+const trailBuf = new Float32Array(NT * 3);
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  const x = e.clientX / innerWidth, y = e.clientY / innerHeight, last = trailPts[trailPts.length - 1];
+  // interpolate so fast moves still leave a continuous path
+  const steps = last ? Math.min(8, Math.ceil(Math.hypot((x - last.x) * innerWidth, (y - last.y) * innerHeight) / 14)) : 1;
+  const now = performance.now() / 1000;
+  for (let i = 1; i <= steps; i++) {
+    const a = i / steps;
+    trailPts.push(last ? { x: last.x + (x - last.x) * a, y: last.y + (y - last.y) * a, t: now } : { x, y, t: now });
+  }
+  while (trailPts.length > NT) trailPts.shift();
+}, { passive: true });
+function uploadTrail(){
+  const now = performance.now() / 1000;
+  while (trailPts.length && now - trailPts[0].t > TRAIL_LIFE) trailPts.shift();
+  trailBuf.fill(0);
+  trailPts.forEach((p, i) => {
+    const age = (now - p.t) / TRAIL_LIFE;
+    trailBuf[i*3] = p.x; trailBuf[i*3+1] = p.y; trailBuf[i*3+2] = Math.pow(1 - age, 1.5);
+  });
+  gl.uniform3fv(U.trail, trailBuf);
+  gl.uniform1f(U.trailR, Math.max(3, Math.min(cols, rows) * 0.045));   // radius in cells
+}
+
 let amb = 0, vel = 0;                     // ambient clock (sway, particles), scroll velocity
 const cam = { yaw: 0, pitch: 0, roll: 0, sx: 0, sy: 0, r: 0, walk: 0 };
 function drawScene(t){
@@ -347,6 +399,7 @@ function frame(t){
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene);
   gl.generateMipmap(gl.TEXTURE_2D);
   gl.uniform1f(U.t, amb); gl.uniform1f(U.yaw, cam.yaw); gl.uniform1f(U.pitch, cam.pitch); gl.uniform1f(U.roll, cam.roll);
+  uploadTrail();
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   drawParticles(t);
 }
@@ -375,5 +428,5 @@ im.src = CFG.image;
 
 // render(t, ambient, velocity): draw one exact moment (used for video capture)
 const render = (t, a = t, v = 0) => { amb = a; vel = v; frame(t); };
-window.AlbumBG = { frame, render, config: CFG, timeline: TL, ready: new Promise(r => { readyResolve = r; }) };
+window.AlbumBG = { frame, render, config: CFG, timeline: TL, trail: trailPts, ready: new Promise(r => { readyResolve = r; }) };
 })();
