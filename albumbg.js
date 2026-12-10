@@ -18,7 +18,7 @@ const ds = (script && script.dataset) || {};
 const PRESETS = {
   sala: {
     image: 'assets/sala.jpg',
-    portal: { shape: 'rect', x0: 545, y0: 527, x1: 626, y1: 632, open: 0 },
+    portal: { shape: 'rect', x0: 545, y0: 527, x1: 626, y1: 632, open: 0, reveal: [0.05, 0.3] },
     pad: { left: 90, right: 76, top: 120, bottom: 160 },
     maxYaw: 0.14, maxPitch: 0.045, maxRoll: 0,
     lift: [.05, .012, .008], tint: [.06, .015, 0], hi: [1, .86, .7],     // shadows, colour push, highlights
@@ -27,8 +27,9 @@ const PRESETS = {
   },
   boca: {
     image: 'assets/boca.jpg',
-    // mouth opening (ellipse); `open` = how much it opens as the camera arrives
-    portal: { shape: 'ellipse', x0: 497, y0: 707, x1: 687, y1: 757, open: 1.6 },
+    // mouth opening (ellipse); `open` = how much it opens as the camera arrives,
+    // `reveal` = when (in walk progress 0–1) the cover inside fades in
+    portal: { shape: 'ellipse', x0: 497, y0: 707, x1: 687, y1: 757, open: 1.6, reveal: [0.3, 0.62] },
     pad: { left: 140, right: 140, top: 140, bottom: 40 },
     maxYaw: 0.1, maxPitch: 0.11, maxRoll: 0.07,
     lift: [.006, .012, .035], tint: [0, .012, .045], hi: [.84, .97, 1],
@@ -236,7 +237,8 @@ function drawScene(t){
     // ---- walking toward / into the doorway
     // portal size; a mouth opens up as the camera arrives
     const u = walk(t);
-    const ow = d.x1 - d.x0, oh = (d.y1 - d.y0) * (1 + d.open * smooth(0.15, 0.85, u));
+    const ow = d.x1 - d.x0, oh = (d.y1 - d.y0) * (1 + d.open * smooth(d.reveal[0], 0.85, u));
+    const inside = smooth(d.reveal[0], d.reveal[1], u);   // 0 = the picture as it is, 1 = next cover visible
     const ohEnd = (d.y1 - d.y0) * (1 + d.open);
     // how much of the scene canvas a portal of radii (a, b) px covers: ≥ 1 = all of it
     const cover = (a, b) => d.shape === 'ellipse'
@@ -270,11 +272,12 @@ function drawScene(t){
     const nk = k0 * q;
     sctx.save();
     portalPath(sctx, dsx, dsy, dsw / 2, dsh / 2); sctx.clip();
+    sctx.globalAlpha = inside;
     sctx.translate(dsx, dsy); sctx.rotate(sw.r); sctx.scale(nk, nk); sctx.translate(-C0x, -C0y);
     sctx.drawImage(room, 0, 0);
     // a shadow inside the portal that lifts as we get closer
     sctx.setTransform(1,0,0,1,0,0);
-    sctx.fillStyle = `rgba(20,4,2,${0.35 * (1 - rho)})`; sctx.fillRect(0, 0, SW, SH);
+    sctx.fillStyle = `rgba(${CFG.lift.map(v => Math.round(v * 400)).join(',')},${0.35 * (1 - rho)})`; sctx.fillRect(0, 0, SW, SH);
     sctx.restore();
     // warm light spilling from the doorway
     const glow = Math.sin(Math.PI * u) * (1 - rho);
