@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AlbumBG — boca</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; }
+  body {
+    color: #dff3ff;
+    font: 16px/1.6 ui-monospace, "SF Mono", Menlo, "DejaVu Sans Mono", monospace;
+    background: #02040b; /* fallback before the canvas paints */
+  }
+  header {
+    position: fixed; inset: 0 0 auto; display: flex; justify-content: space-between;
+    padding: 20px clamp(20px, 5vw, 56px); font-size: 13px; letter-spacing: .08em;
+    mix-blend-mode: difference; z-index: 2;
+  }
+  header a { color: inherit; text-decoration: none; margin-left: 20px; opacity: .8; }
+  header a:hover { opacity: 1; }
+  section {
+    min-height: 100vh; display: grid; align-content: end;
+    padding: 0 clamp(20px, 5vw, 56px) 12vh;
+  }
+  h1 { font-size: clamp(40px, 9vw, 120px); line-height: .95; margin: 0; font-weight: 700; letter-spacing: -.03em; }
+  h2 { font-size: clamp(24px, 4vw, 44px); margin: 0 0 12px; font-weight: 700; }
+  p  { max-width: 38ch; margin: 0; opacity: .82; text-shadow: 0 1px 12px rgba(0,0,0,.6); }
+  .tag { font-size: 12px; opacity: .6; margin-bottom: 16px; letter-spacing: .1em; }
+  .scroll { font-size: 12px; opacity: .55; margin-top: 32px; animation: bob 2.4s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { .scroll { animation: none; } }
+</style>
+</head>
+<body>
+<header>
+  <span>albumbg</span>
+  <nav><a href="#rosto">rosto</a><a href="#boca">boca</a><a href="#volta">volta</a><a href="index.html">→ sala</a></nav>
+</header>
+
+<main>
+  <section id="rosto">
+    <div class="tag">01 / rosto</div>
+    <h1>Azul<br>profundo</h1>
+    <p class="scroll">↓ scroll</p>
+  </section>
+  <section id="boca">
+    <div class="tag">02 / boca</div>
+    <h2>A câmara inclina-se para a boca</h2>
+    <p>Continua a descer: o scroll controla a câmara.</p>
+  </section>
+  <section>
+    <div class="tag">03 / travessia</div>
+    <h2>Para dentro</h2>
+    <p>A boca abre-se e do outro lado está a mesma capa.</p>
+  </section>
+  <section id="volta">
+    <div class="tag">04 / volta</div>
+    <h2>De volta ao início</h2>
+    <p>No fim da página a vista é exatamente igual à do topo.</p>
+  </section>
+</main>
+
+<script src="albumbg.js" data-preset="boca" defer></script>
+</body>
+</html>

@@ -13,19 +13,38 @@
 const script = document.currentScript;
 const ds = (script && script.dataset) || {};
 
-const CFG = {
-  image: ds.image || 'assets/bg.jpg',
+// One preset per cover. `portal` is the opening the camera goes through (source
+// image px); `pad` = edge strips mirrored to extend the picture past its borders.
+const PRESETS = {
+  sala: {
+    image: 'assets/sala.jpg',
+    portal: { shape: 'rect', x0: 545, y0: 527, x1: 626, y1: 632, open: 0 },
+    pad: { left: 90, right: 76, top: 120, bottom: 160 },
+    maxYaw: 0.14, maxPitch: 0.045, maxRoll: 0,
+    lift: [.05, .012, .008], tint: [.06, .015, 0], hi: [1, .86, .7],     // shadows, colour push, highlights
+    gain: 2.3, gamma: 1.05,
+    glow: '255,140,90', part: '240,150,120', partHot: '255,214,180', partShadow: '255,140,100',
+  },
+  boca: {
+    image: 'assets/boca.jpg',
+    // mouth opening (ellipse); `open` = how much it opens as the camera arrives
+    portal: { shape: 'ellipse', x0: 497, y0: 707, x1: 687, y1: 757, open: 1.6 },
+    pad: { left: 140, right: 140, top: 140, bottom: 40 },
+    maxYaw: 0.1, maxPitch: 0.11, maxRoll: 0.07,
+    lift: [.006, .012, .035], tint: [0, .012, .045], hi: [.84, .97, 1],
+    gain: 3.1, gamma: 0.85,
+    glow: '90,190,255', part: '110,180,255', partHot: '215,245,255', partShadow: '90,200,255',
+  },
+};
+const preset = PRESETS[ds.preset] || PRESETS.sala;
+const CFG = Object.assign({}, preset, {
+  image: ds.image || preset.image,
   cell: Number(ds.cell) || 9,             // CSS px per ASCII cell
   loop: 14,                               // timeline length (s) — whole page scroll
   ramp: ' .:-+=*#%@',                     // dark → bright glyphs
-  // doorway opening in source image pixels (736×1308)
-  door: { x0: 545, y0: 527, x1: 626, y1: 632 },
-  // edge strips that get mirrored to extend the room past the picture's borders
-  pad: { left: 90, right: 76, top: 120, bottom: 160 },
-  maxYaw: 0.14, maxPitch: 0.045,          // how far the camera turns toward the door (rad)
   particles: Number(ds.particles) || 110,
   scroll: ds.scroll !== 'false',          // camera follows page scroll (else: plays on its own)
-};
+});
 // timeline (seconds within CFG.loop)
 const TL = { turn0: 2.6, turn1: 6.2, walk0: 5.4, cross: 9.8, back1: 12.4 };
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -72,11 +91,14 @@ const FS = `#version 300 es
 precision highp float;
 in vec2 uv; out vec4 o;
 uniform sampler2D scene, atlas;
-uniform vec2 grid; uniform float nG, lod, t, aspect, yaw, pitch, os;
+uniform vec2 grid; uniform float nG, lod, t, aspect, yaw, pitch, roll, os;
+uniform vec3 lift, tint, hi; uniform float gain, gamma;
 const float F = 1.6;   // focal length (≈ 64° vertical fov)
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
 vec2 look(vec2 s){                       // screen uv → scene uv through the rotated camera
-  vec3 r = vec3((s.x*2.-1.)*aspect, s.y*2.-1., F);
+  vec2 v = vec2((s.x*2.-1.)*aspect, s.y*2.-1.);
+  float cr = cos(roll), sr = sin(roll);
+  vec3 r = vec3(cr*v.x - sr*v.y, sr*v.x + cr*v.y, F);
   float cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch);
   r = vec3(r.x, cp*r.y + sp*r.z, -sp*r.y + cp*r.z);   // pitch
   r = vec3(cy*r.x + sy*r.z, r.y, -sy*r.x + cy*r.z);   // yaw
@@ -87,15 +109,15 @@ void main(){
   vec2 cell = floor(uv*grid);
   vec2 f = fract(uv*grid);
   vec3 c = textureLod(scene, clamp(look((cell+.5)/grid), 0., 1.), lod).rgb;
-  c = pow(c, vec3(1.05));
+  c = pow(c, vec3(gamma));
   float L = dot(c, vec3(.299,.587,.114));
   float jitter = (hash(cell + floor(t*12.)) - .5) * .035;
   float g = clamp(floor((pow(L,.8)*1.15 + .08 + jitter) * nG), 1., nG-1.);
   float m = texture(atlas, vec2((g + f.x)/nG, f.y)).a;
-  vec3 col = c * 2.3 + vec3(.06,.015,.0);
-  col = mix(col, vec3(1.,.86,.7), smoothstep(.5,.95,L)*.45);
+  vec3 col = c * gain + tint;
+  col = mix(col, hi, smoothstep(.5,.95,L)*.45);
   float dot_ = smoothstep(.18,.0,length(f-.5)) * .35;
-  vec3 res = vec3(.05,.012,.008) + c*.22 + col*m + c*dot_;
+  vec3 res = lift + c*.22 + col*m + c*dot_;
   vec2 q = uv-.5; res *= 1. - dot(q,q)*.6;
   o = vec4(res, 1.);
 }`;
@@ -118,9 +140,10 @@ function tex(unit, mip){
 }
 const sceneTex = tex(0, true);
 tex(1, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas);
-const U = {}; for (const n of ['scene','atlas','grid','nG','lod','t','aspect','yaw','pitch','os']) U[n] = gl.getUniformLocation(prog, n);
+const U = {}; for (const n of ['scene','atlas','grid','nG','lod','t','aspect','yaw','pitch','roll','os','lift','tint','hi','gain','gamma']) U[n] = gl.getUniformLocation(prog, n);
 gl.uniform1i(U.scene, 0); gl.uniform1i(U.atlas, 1);
 gl.uniform1f(U.nG, CFG.ramp.length); gl.uniform1f(U.lod, Math.log2(SS)); gl.uniform1f(U.os, OS);
+gl.uniform3fv(U.lift, CFG.lift); gl.uniform3fv(U.tint, CFG.tint); gl.uniform3fv(U.hi, CFG.hi); gl.uniform1f(U.gain, CFG.gain); gl.uniform1f(U.gamma, CFG.gamma);
 
 // ---------------------------------------------------------------- room picture, extended past its borders
 // The camera turns and the screen is wider than the picture, so the room is
@@ -185,21 +208,23 @@ function sway(t){
 
 // ---------------------------------------------------------------- scene
 let amb = 0, vel = 0;                     // ambient clock (sway, particles), scroll velocity
-const cam = { yaw: 0, pitch: 0, sx: 0, sy: 0, r: 0, walk: 0 };
+const cam = { yaw: 0, pitch: 0, roll: 0, sx: 0, sy: 0, r: 0, walk: 0 };
 function drawScene(t){
   const SW = scene.width, SH = scene.height;            // scene canvas (with overscan)
   const vw = SW / OS, vh = SH / OS;                     // the part that is on screen at rest
-  const d = CFG.door, sw = sway(amb);
-  const ox = (d.x0 + d.x1) / 2 + PX, oy = (d.y0 + d.y1) / 2 + PY;   // door centre (room px)
-  const ow = d.x1 - d.x0, oh = d.y1 - d.y0;
+  const d = CFG.portal, sw = sway(amb);
+  const ox = (d.x0 + d.x1) / 2 + PX, oy = (d.y0 + d.y1) / 2 + PY;   // portal centre (room px)
   const C0x = PX + iw / 2 + sw.x, C0y = PY + ih / 2 + sw.y;         // start-view centre
   const k0 = Math.max(vw / iw, vh / ih) * 1.04;                     // start-view scale (cover)
 
-  // camera turn (applied in the shader); direction = toward the door
+  // camera turn (applied in the shader): aim at the portal, limited per preset
   const tr = turn(t);
-  const yaw = CFG.maxYaw * tr * Math.sign(ox - C0x || 1);
-  const pitch = CFG.maxPitch * tr * Math.sign(oy - C0y || 1);
-  cam.yaw = yaw; cam.pitch = pitch; cam.sx = sw.x; cam.sy = sw.y; cam.r = sw.r;
+  const nx = (ox - C0x) * k0 / (vw / 2), ny = (oy - C0y) * k0 / (vh / 2);
+  const lim = (v, m) => Math.max(-m, Math.min(m, v));
+  const yaw = lim(Math.atan(nx * aspect / 1.6), CFG.maxYaw) * tr;
+  const pitch = lim(Math.atan(ny / 1.6), CFG.maxPitch) * tr;
+  cam.yaw = yaw; cam.pitch = pitch; cam.roll = CFG.maxRoll * tr * (nx >= 0 ? 1 : -1);
+  cam.sx = sw.x; cam.sy = sw.y; cam.r = sw.r;
   // where on the scene canvas the screen centre looks after that turn
   const lx = SW / 2 + Math.tan(yaw) * 1.6 / aspect / OS * SW / 2;
   const ly = SH / 2 + Math.tan(pitch) * 1.6 / OS * SH / 2;
@@ -209,43 +234,55 @@ function drawScene(t){
 
   if (t < TL.cross) {
     // ---- walking toward / into the doorway
-    // zoom at which the opening covers the whole scene canvas
-    const mEnd = 1.04 * Math.max(SW / (ow * k0), SH / (oh * k0));
-    const u = walk(t), m = Math.pow(mEnd, u), k = k0 * m;
-    // camera centre: pulled onto the door as it turns, door kept on the look point;
-    // (1-p)/m makes the door approach monotonically — never drifts back
+    // portal size; a mouth opens up as the camera arrives
+    const u = walk(t);
+    const ow = d.x1 - d.x0, oh = (d.y1 - d.y0) * (1 + d.open * smooth(0.15, 0.85, u));
+    const ohEnd = (d.y1 - d.y0) * (1 + d.open);
+    // how much of the scene canvas a portal of radii (a, b) px covers: ≥ 1 = all of it
+    const cover = (a, b) => d.shape === 'ellipse'
+      ? 1 / Math.hypot(SW / 2 / a, SH / 2 / b)
+      : Math.min(a / (SW / 2), b / (SH / 2));
+    // zoom at which the (fully open) portal covers the whole scene canvas
+    const mEnd = 1.04 / cover(ow / 2 * k0, ohEnd / 2 * k0);
+    const m = Math.pow(mEnd, u), k = k0 * m;
+    // camera centre: pulled onto the portal as it turns, portal kept on the look point;
+    // (1-p)/m makes the portal approach monotonically — never drifts back
     const p = smooth(TL.turn0, TL.turn1, t);
     const Tx = ox - (lx - SW / 2) / k, Ty = oy - (ly - SH / 2) / k;
     const cx = Tx + (C0x - Tx) * (1 - p) / m, cy = Ty + (C0y - Ty) * (1 - p) / m;
+    const portalPath = (c, x, y, a, b) => {
+      c.beginPath();
+      if (d.shape === 'ellipse') c.ellipse(x, y, a, b, 0, 0, TAU); else c.rect(x - a, y - b, 2 * a, 2 * b);
+    };
 
     sctx.save();
     sctx.translate(SW/2, SH/2); sctx.rotate(sw.r); sctx.scale(k, k); sctx.translate(-cx, -cy);
     sctx.drawImage(room, 0, 0);
-    sctx.beginPath(); sctx.rect(ox - ow/2, oy - oh/2, ow, oh); sctx.clip();
     sctx.restore();
-    // door opening on the scene canvas
+    // portal on the scene canvas
     const dsx = SW/2 + (ox - cx) * k, dsy = SH/2 + (oy - cy) * k;
     const dsw = ow * k, dsh = oh * k;
-    // the next room, seen through the opening. It grows slower than the door
+    // the next picture, seen through the portal. It grows slower than the portal
     // (it's farther away) and reaches exactly the start view (scale k0, centred
-    // on the look point) at the moment the opening fills the screen.
-    const rho = clamp01(Math.min(dsw / SW, dsh / SH) / 1.04);
+    // on the look point) at the moment the portal fills the screen.
+    const rho = clamp01(cover(dsw / 2, dsh / 2) / 1.04);
     const q = Math.pow(rho, 0.55);
     const nk = k0 * q;
     sctx.save();
-    sctx.beginPath(); sctx.rect(dsx - dsw/2, dsy - dsh/2, dsw, dsh); sctx.clip();
+    portalPath(sctx, dsx, dsy, dsw / 2, dsh / 2); sctx.clip();
     sctx.translate(dsx, dsy); sctx.rotate(sw.r); sctx.scale(nk, nk); sctx.translate(-C0x, -C0y);
     sctx.drawImage(room, 0, 0);
-    // a shadow inside the doorway that lifts as we get closer
+    // a shadow inside the portal that lifts as we get closer
     sctx.setTransform(1,0,0,1,0,0);
     sctx.fillStyle = `rgba(20,4,2,${0.35 * (1 - rho)})`; sctx.fillRect(0, 0, SW, SH);
     sctx.restore();
     // warm light spilling from the doorway
     const glow = Math.sin(Math.PI * u) * (1 - rho);
+    const gc = CFG.glow;
     if (glow > 0.001) {
       sctx.globalCompositeOperation = 'lighter';
       const rg = sctx.createRadialGradient(dsx, dsy, 0, dsx, dsy, Math.max(SW, SH) * 0.7);
-      rg.addColorStop(0, `rgba(255,140,90,${0.22 * glow})`); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      rg.addColorStop(0, `rgba(${gc},${0.22 * glow})`); rg.addColorStop(1, 'rgba(0,0,0,0)');
       sctx.fillStyle = rg; sctx.fillRect(0, 0, SW, SH);
       sctx.globalCompositeOperation = 'source-over';
     }
@@ -286,9 +323,9 @@ function drawParticles(t){
     const size = unit * 0.0085 / zz;
     pctx.save(); pctx.translate(sx, sy); pctx.rotate(p.spin * amb * 0.3);
     pctx.font = `bold ${size.toFixed(1)}px ui-monospace, "DejaVu Sans Mono", monospace`;
-    pctx.shadowColor = p.hot ? 'rgba(255,170,120,.9)' : 'rgba(255,120,90,.6)';
+    pctx.shadowColor = `rgba(${CFG.partShadow},${p.hot ? .9 : .6})`;
     pctx.shadowBlur = Math.abs(z - 0.45) * 10 * dpr + (p.hot ? 12 : 4) * dpr;
-    pctx.fillStyle = p.hot ? `rgba(255,214,180,${a})` : `rgba(240,150,120,${a})`;
+    pctx.fillStyle = `rgba(${p.hot ? CFG.partHot : CFG.part},${a})`;
     if (speed > 0.3) {
       pctx.globalAlpha = 0.25;
       for (let j = 1; j <= 3; j++) pctx.fillText(p.ch, -sx*0.03*j*speed, -sy*0.03*j*speed);
@@ -306,7 +343,7 @@ function frame(t){
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, sceneTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, scene);
   gl.generateMipmap(gl.TEXTURE_2D);
-  gl.uniform1f(U.t, amb); gl.uniform1f(U.yaw, cam.yaw); gl.uniform1f(U.pitch, cam.pitch);
+  gl.uniform1f(U.t, amb); gl.uniform1f(U.yaw, cam.yaw); gl.uniform1f(U.pitch, cam.pitch); gl.uniform1f(U.roll, cam.roll);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   drawParticles(t);
 }
@@ -327,6 +364,7 @@ function tick(now){
   requestAnimationFrame(tick);
 }
 
+wrap.style.background = `rgb(${CFG.lift.map(v => Math.round(v * 255)).join(',')})`;
 const im = new Image();
 im.onload = () => { buildRoom(im); resize(); reduceMotion ? frame(0) : requestAnimationFrame(tick); };
 im.src = CFG.image;
