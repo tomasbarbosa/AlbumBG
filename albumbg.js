@@ -94,7 +94,7 @@ in vec2 uv; out vec4 o;
 uniform sampler2D scene, atlas;
 uniform vec2 grid; uniform float nG, lod, t, aspect, yaw, pitch, roll, os;
 uniform vec3 lift, tint, hi; uniform float gain, gamma;
-// mouse trail: recent cursor points (xy in uv, z = strength 0–1), radius in cells
+// mouse trail (characters bend away from it): recent cursor points (xy in uv, z = strength 0–1), radius in cells
 const int NT = 40;
 uniform vec3 trail[NT]; uniform float trailR;
 const float F = 1.6;   // focal length (≈ 64° vertical fov)
@@ -110,9 +110,9 @@ vec2 look(vec2 s){                       // screen uv → scene uv through the r
   return vec2(q.x/aspect, q.y) / os * .5 + .5;
 }
 void main(){
-  // characters are pushed away from the cursor's path, leaving an empty trail.
+  // characters are pushed aside along the cursor's path, leaving a bent trace.
   // Distance to each segment of the path (not just its points) keeps it continuous.
-  vec2 gp = uv*grid, dir = vec2(0.); float best = 0., hole = 0.;
+  vec2 gp = uv*grid, dir = vec2(0.); float best = 0.;
   float R2 = trailR*trailR;
   for (int i = 0; i < NT; i++) {
     vec3 a = trail[i]; if (a.z <= 0.) continue;
@@ -126,7 +126,6 @@ void main(){
     float s = mix(a.z, b.z, h);
     float w = exp(-r2/R2) * s;
     if (w > best) { best = w; dir = d / (sqrt(r2) + .6); }
-    hole = max(hole, exp(-r2/(R2*.12)) * s);
   }
   vec2 disp = dir * best;
   gp -= disp * trailR * .6;
@@ -141,8 +140,7 @@ void main(){
   vec3 col = c * gain + tint;
   col = mix(col, hi, smoothstep(.5,.95,L)*.45);
   float dot_ = smoothstep(.18,.0,length(f-.5)) * .35;
-  float keep = 1. - smoothstep(.45, .9, hole);
-  vec3 res = lift + (c*.22 + col*m + c*dot_) * keep;
+  vec3 res = lift + c*.22 + col*m + c*dot_;
   vec2 q = uv-.5; res *= 1. - dot(q,q)*.6;
   o = vec4(res, 1.);
 }`;
