@@ -35,7 +35,7 @@
 <body>
 <header>
   <span>albumbg</span>
-  <nav><a href="#sala">sala</a><a href="#porta">porta</a><a href="#volta">volta</a><a href="boca.html">→ boca</a></nav>
+  <nav><a href="#sala">sala</a><a href="#rosto">rosto</a><a href="#volta">volta</a><a href="boca.html">só boca</a></nav>
 </header>
 
 <main>
@@ -51,16 +51,26 @@
   </section>
   <section>
     <div class="tag">03 / travessia</div>
-    <h2>Através da porta</h2>
-    <p>Do outro lado está a mesma sala.</p>
+    <h2>Do outro lado</h2>
+    <p>Os caracteres baralham-se e formam outra capa.</p>
+  </section>
+  <section id="rosto">
+    <div class="tag">04 / rosto</div>
+    <h2>Azul profundo</h2>
+    <p>Agora a câmara procura a boca.</p>
+  </section>
+  <section id="boca">
+    <div class="tag">05 / boca</div>
+    <h2>Para dentro</h2>
+    <p>A boca abre-se e leva de volta ao início.</p>
   </section>
   <section id="volta">
-    <div class="tag">04 / volta</div>
-    <h2>De volta ao início</h2>
+    <div class="tag">06 / volta</div>
+    <h2>De volta à sala</h2>
     <p>No fim da página a vista é exatamente igual à do topo.</p>
   </section>
 </main>
 
-<script src="albumbg.js" data-preset="sala" defer></script>
+<script src="albumbg.js" data-presets="sala,boca" defer></script>
 </body>
 </html>
