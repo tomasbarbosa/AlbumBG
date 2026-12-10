@@ -126,10 +126,10 @@ void main(){
     float s = mix(a.z, b.z, h);
     float w = exp(-r2/R2) * s;
     if (w > best) { best = w; dir = d / (sqrt(r2) + .6); }
-    hole = max(hole, exp(-r2/(R2*.35)) * s);
+    hole = max(hole, exp(-r2/(R2*.12)) * s);
   }
   vec2 disp = dir * best;
-  gp -= disp * trailR * .75;
+  gp -= disp * trailR * .6;
   vec2 cell = floor(gp);
   vec2 f = fract(gp);
   vec3 c = textureLod(scene, clamp(look((cell+.5)/grid), 0., 1.), lod).rgb;
@@ -141,7 +141,7 @@ void main(){
   vec3 col = c * gain + tint;
   col = mix(col, hi, smoothstep(.5,.95,L)*.45);
   float dot_ = smoothstep(.18,.0,length(f-.5)) * .35;
-  float keep = 1. - smoothstep(.3, .8, hole);
+  float keep = 1. - smoothstep(.45, .9, hole);
   vec3 res = lift + (c*.22 + col*m + c*dot_) * keep;
   vec2 q = uv-.5; res *= 1. - dot(q,q)*.6;
   o = vec4(res, 1.);
@@ -257,7 +257,7 @@ function uploadTrail(){
     trailBuf[i*3] = p.x; trailBuf[i*3+1] = p.y; trailBuf[i*3+2] = Math.pow(1 - age, 1.5);
   });
   gl.uniform3fv(U.trail, trailBuf);
-  gl.uniform1f(U.trailR, Math.max(3, Math.min(cols, rows) * 0.045));   // radius in cells
+  gl.uniform1f(U.trailR, Math.max(2.5, Math.min(cols, rows) * 0.035));   // radius in cells
 }
 
 let amb = 0, vel = 0;                     // ambient clock (sway, particles), scroll velocity
